@@ -2,9 +2,9 @@ const Transaction = require("../api/models/transaction");
 const Budget = require("../api/models/budget");
 const { generateTransactionsWithAI, generateBudgetsFromTransactions } = require("./aiGenerator");
 
-const generateDemoData = async (userId, userName = "Usuario") => {
+const generateDemoData = async (userId, userName = "User") => {
   try {
-    console.log(`🎨 Generando datos demo para ${userName}...`);
+    console.log(`🎨 Generating demo data for ${userName}...`);
 
     const aiTransactions = await generateTransactionsWithAI(userName, 3);
 
@@ -22,27 +22,45 @@ const generateDemoData = async (userId, userName = "Usuario") => {
       tags: [],
     }));
 
-    const budgetAmounts = generateBudgetsFromTransactions(aiTransactions);
-    const now = new Date();
+    // Obtener meses únicos de las transacciones generadas (ej: ["2025-12", "2026-01", "2026-02"])
+    const uniqueMonths = [...new Set(aiTransactions.map(t => t.date.slice(0, 7)))].sort();
+    console.log(`📅 Generating budgets for: ${uniqueMonths.join(', ')}`);
 
-    const budgets = Object.entries(budgetAmounts).map(([category, amount]) => ({
-      userId,
-      category,
-      amount,
-      period: "monthly",
-      month: now.getMonth() + 1,
-      year: now.getFullYear(),
-    }));
+    // Generar presupuestos independientes para cada mes
+    const budgets = [];
+    for (const monthKey of uniqueMonths) {
+      const [year, month] = monthKey.split('-').map(Number);
 
-    console.log("💾 Insertando datos en la base de datos...");
+      // Calcular gastos reales de ese mes específico
+      const monthTransactions = aiTransactions.filter(t => t.date.startsWith(monthKey));
+      const expensesByCategory = {};
+      monthTransactions
+        .filter(t => t.type === "expense")
+        .forEach(t => {
+          expensesByCategory[t.category] = (expensesByCategory[t.category] || 0) + Math.abs(t.amount);
+        });
+
+      // Presupuesto = gasto real + 20% de margen, redondeado a decenas
+      Object.entries(expensesByCategory).forEach(([category, total]) => {
+        budgets.push({
+          userId,
+          category,
+          amount: Math.ceil((total * 1.2) / 10) * 10,
+          period: "monthly",
+          month,
+          year,
+        });
+      });
+    }
+
+    console.log(`💾 Inserting into database...`);
     await Transaction.insertMany(transactions);
     await Budget.insertMany(budgets);
 
     const totalIncome = transactions.filter(t => t.type === "income").reduce((sum, t) => sum + t.amount, 0);
     const totalExpenses = transactions.filter(t => t.type === "expense").reduce((sum, t) => sum + Math.abs(t.amount), 0);
 
-    console.log(`✅ Demo data insertado: ${transactions.length} transacciones, ${budgets.length} presupuestos`);
-    console.log(`   Balance: €${(totalIncome - totalExpenses).toFixed(2)}`);
+    console.log(`✅ Demo data inserted: ${transactions.length} transactions, ${budgets.length} budgets across ${uniqueMonths.length} months`);
 
     return {
       transactions,
@@ -56,7 +74,7 @@ const generateDemoData = async (userId, userName = "Usuario") => {
       },
     };
   } catch (error) {
-    console.error("❌ Error generando demo data:", error);
+    console.error("❌ Error generating demo data:", error);
     throw error;
   }
 };

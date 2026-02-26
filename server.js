@@ -32,7 +32,7 @@ const startServer = async () => {
   app.use((req, res, next) => {
     return res.status(404).json({
       success: false,
-      error: "Ruta no encontrada",
+      error: "Route not found",
     });
   });
 

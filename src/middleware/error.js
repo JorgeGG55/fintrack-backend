@@ -1,38 +1,22 @@
+// ── errorHandler.js ──────────────────────────────────────────────
 const errorHandler = (err, req, res, next) => {
   console.error("Error:", err);
 
-  // Error de validación de Mongoose
   if (err.name === "ValidationError") {
-    const errors = Object.values(err.errors).map((e) => e.message);
-    return res.status(400).json({
-      success: false,
-      error: "Error de validación",
-      details: errors,
-    });
+    const errors = Object.values(err.errors).map(e => e.message);
+    return res.status(400).json({ success: false, error: "Validation error", details: errors });
   }
 
-  // Error de duplicado (clave única)
   if (err.code === 11000) {
     const field = Object.keys(err.keyPattern)[0];
-    return res.status(400).json({
-      success: false,
-      error: `El ${field} ya está registrado`,
-    });
+    return res.status(400).json({ success: false, error: `${field} is already registered` });
   }
 
-  // Error de CastError (ID inválido)
   if (err.name === "CastError") {
-    return res.status(400).json({
-      success: false,
-      error: "ID inválido",
-    });
+    return res.status(400).json({ success: false, error: "Invalid ID" });
   }
 
-  // Error genérico
-  res.status(err.statusCode || 500).json({
-    success: false,
-    error: err.message || "Error del servidor",
-  });
+  res.status(err.statusCode || 500).json({ success: false, error: err.message || "Server error" });
 };
 
 module.exports = { errorHandler };

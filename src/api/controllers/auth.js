@@ -6,359 +6,187 @@ const { generateDemoData } = require("../../services/demoData");
 const { sendWelcomeEmail, sendPasswordResetEmail } = require("../../services/email");
 const crypto = require("crypto");
 
-/**
- * @route   POST /api/auth/register
- * @desc    Registrar nuevo usuario
- * @access  Public
- */
 const register = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
     if (!name || !email || !password) {
-      return res.status(400).json({
-        success: false,
-        error: "Por favor, proporciona todos los campos",
-      });
+      return res.status(400).json({ success: false, error: "Please provide all required fields" });
     }
-
     if (password.length < 6) {
-      return res.status(400).json({
-        success: false,
-        error: "La contraseña debe tener al menos 6 caracteres",
-      });
+      return res.status(400).json({ success: false, error: "Password must be at least 6 characters" });
     }
 
     const existingUser = await User.findOne({ email: email.toLowerCase() });
     if (existingUser) {
-      return res.status(400).json({
-        success: false,
-        error: "El email ya está registrado",
-      });
+      return res.status(400).json({ success: false, error: "Email is already registered" });
     }
 
-    // Crear usuario
-    const user = await User.create({
-      name,
-      email: email.toLowerCase(),
-      password,
-    });
+    const user = await User.create({ name, email: email.toLowerCase(), password });
+    console.log(`✅ User registered: ${user.email}`);
 
-    console.log(`✅ Usuario registrado: ${user.email}`);
-
-    // Generar token
     const token = generateToken(user._id);
 
-    // Responder INMEDIATAMENTE sin esperar los datos
-    res.status(201).json({
-      success: true,
-      token,
-      user: user.toPublicJSON(),
-      demoDataStatus: "generating",
-    });
+    res.status(201).json({ success: true, token, user: user.toPublicJSON(), demoDataStatus: "generating" });
 
-    // Generar demo data EN BACKGROUND (sin await)
     generateDemoData(user._id, name)
       .then((demoData) => {
-        console.log(`✅ Demo data listo para ${name}: ${demoData.stats.totalTransactions} transacciones`);
-        // Enviar email de bienvenida cuando los datos estén listos
+        console.log(`✅ Demo data ready for ${name}: ${demoData.stats.totalTransactions} transactions`);
         sendWelcomeEmail(user, demoData.stats).catch((error) => {
-          console.error("Error enviando email de bienvenida:", error);
+          console.error("Error sending welcome email:", error);
         });
       })
       .catch((err) => {
-        console.error(`❌ Error generando demo data para ${name}:`, err);
+        console.error(`❌ Error generating demo data for ${name}:`, err);
       });
 
   } catch (error) {
-    console.error("Error en register:", error);
-    res.status(500).json({
-      success: false,
-      error: "Error al registrar usuario",
-    });
+    console.error("Error in register:", error);
+    res.status(500).json({ success: false, error: "Error registering user" });
   }
 };
 
-/**
- * @route   POST /api/auth/login
- * @desc    Iniciar sesión
- * @access  Public
- */
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // Validar campos
     if (!email || !password) {
-      return res.status(400).json({
-        success: false,
-        error: "Por favor, proporciona email y contraseña",
-      });
+      return res.status(400).json({ success: false, error: "Please provide email and password" });
     }
 
-    // Buscar usuario (incluir password)
-    const user = await User.findOne({ email: email.toLowerCase() }).select(
-      "+password"
-    );
-
+    const user = await User.findOne({ email: email.toLowerCase() }).select("+password");
     if (!user) {
-      return res.status(401).json({
-        success: false,
-        error: "Correo no registrado",
-      });
+      return res.status(401).json({ success: false, error: "Email not registered" });
     }
 
-    // Verificar contraseña
     const isPasswordCorrect = await user.comparePassword(password);
-
     if (!isPasswordCorrect) {
-      return res.status(401).json({
-        success: false,
-        error: "Contraseña incorrecta",
-      });
+      return res.status(401).json({ success: false, error: "Incorrect password" });
     }
 
-    // Generar token
     const token = generateToken(user._id);
+    console.log(`✅ Successful login: ${user.email}`);
 
-    console.log(`✅ Login exitoso: ${user.email}`);
-
-    res.status(200).json({
-      success: true,
-      token,
-      user: user.toPublicJSON(),
-    });
+    res.status(200).json({ success: true, token, user: user.toPublicJSON() });
   } catch (error) {
-    console.error("Error en login:", error);
-    res.status(500).json({
-      success: false,
-      error: "Error al iniciar sesión",
-    });
+    console.error("Error in login:", error);
+    res.status(500).json({ success: false, error: "Error signing in" });
   }
 };
 
-/**
- * @route   GET /api/auth/me
- * @desc    Obtener usuario actual
- * @access  Private
- */
 const getMe = async (req, res) => {
   try {
-    // req.user viene del middleware protect
-    res.status(200).json({
-      success: true,
-      user: req.user.toPublicJSON(),
-    });
+    res.status(200).json({ success: true, user: req.user.toPublicJSON() });
   } catch (error) {
-    console.error("Error en getMe:", error);
-    res.status(500).json({
-      success: false,
-      error: "Error al obtener usuario",
-    });
+    console.error("Error in getMe:", error);
+    res.status(500).json({ success: false, error: "Error fetching user" });
   }
 };
 
-/**
- * @route   POST /api/auth/forgot-password
- * @desc    Solicitar reset de contraseña
- * @access  Public
- */
 const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
 
     if (!email) {
-      return res.status(400).json({
-        success: false,
-        error: "Por favor, proporciona un email",
-      });
+      return res.status(400).json({ success: false, error: "Please provide an email" });
     }
 
     const user = await User.findOne({ email: email.toLowerCase() });
-
     if (!user) {
-      // Por seguridad, no revelar si el email existe o no
-      return res.status(200).json({
-        success: true,
-        message: "Si el email existe, recibirás un enlace de recuperación",
-      });
+      return res.status(200).json({ success: true, message: "If the email exists, you will receive a reset link" });
     }
 
-    // Generar token de reset
     const resetToken = user.generatePasswordResetToken();
     await user.save({ validateBeforeSave: false });
 
-    // Enviar email
     try {
       await sendPasswordResetEmail(user, resetToken);
-
-      console.log(`✅ Email de reset enviado a: ${user.email}`);
-
-      res.status(200).json({
-        success: true,
-        message: "Email de recuperación enviado",
-      });
+      console.log(`✅ Reset email sent to: ${user.email}`);
+      res.status(200).json({ success: true, message: "Recovery email sent" });
     } catch (error) {
-      // Si falla el email, limpiar el token
       user.resetPasswordToken = undefined;
       user.resetPasswordExpire = undefined;
       await user.save({ validateBeforeSave: false });
-
-      console.error("Error enviando email de reset:", error);
-
-      return res.status(500).json({
-        success: false,
-        error: "Error al enviar el email. Inténtalo de nuevo.",
-      });
+      console.error("Error sending reset email:", error);
+      return res.status(500).json({ success: false, error: "Error sending email. Please try again." });
     }
   } catch (error) {
-    console.error("Error en forgotPassword:", error);
-    res.status(500).json({
-      success: false,
-      error: "Error al procesar la solicitud",
-    });
+    console.error("Error in forgotPassword:", error);
+    res.status(500).json({ success: false, error: "Error processing request" });
   }
 };
 
-/**
- * @route   POST /api/auth/reset-password/:token
- * @desc    Resetear contraseña con token
- * @access  Public
- */
 const resetPassword = async (req, res) => {
   try {
     const { password } = req.body;
 
     if (!password) {
-      return res.status(400).json({
-        success: false,
-        error: "Por favor, proporciona una contraseña",
-      });
+      return res.status(400).json({ success: false, error: "Please provide a password" });
     }
-
     if (password.length < 6) {
-      return res.status(400).json({
-        success: false,
-        error: "La contraseña debe tener al menos 6 caracteres",
-      });
+      return res.status(400).json({ success: false, error: "Password must be at least 6 characters" });
     }
 
-    // Hashear el token de la URL para comparar
-    const resetPasswordToken = crypto
-      .createHash("sha256")
-      .update(req.params.token)
-      .digest("hex");
+    const resetPasswordToken = crypto.createHash("sha256").update(req.params.token).digest("hex");
 
-    // Buscar usuario con token válido y no expirado
     const user = await User.findOne({
       resetPasswordToken,
       resetPasswordExpire: { $gt: Date.now() },
     });
 
     if (!user) {
-      return res.status(400).json({
-        success: false,
-        error: "Token inválido o expirado",
-      });
+      return res.status(400).json({ success: false, error: "Invalid or expired token" });
     }
 
-    // Establecer nueva contraseña
     user.password = password;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
     await user.save();
 
-    console.log(`✅ Contraseña reseteada para: ${user.email}`);
-
-    // Generar nuevo token de sesión
+    console.log(`✅ Password reset for: ${user.email}`);
     const token = generateToken(user._id);
 
-    res.status(200).json({
-      success: true,
-      message: "Contraseña actualizada correctamente",
-      token,
-      user: user.toPublicJSON(),
-    });
+    res.status(200).json({ success: true, message: "Password updated successfully", token, user: user.toPublicJSON() });
   } catch (error) {
-    console.error("Error en resetPassword:", error);
-    res.status(500).json({
-      success: false,
-      error: "Error al resetear la contraseña",
-    });
+    console.error("Error in resetPassword:", error);
+    res.status(500).json({ success: false, error: "Error resetting password" });
   }
 };
 
-/**
- * @route   DELETE /api/auth/delete-account
- * @desc    Eliminar cuenta del usuario y todos sus datos
- * @access  Private
- */
 const deleteAccount = async (req, res) => {
   try {
     const userId = req.user._id;
     const userEmail = req.user.email;
     const { password } = req.body;
 
-    // Validar que se proporcionó la contraseña
     if (!password) {
-      return res.status(400).json({
-        success: false,
-        error: "Por favor, confirma tu contraseña para eliminar la cuenta",
-      });
+      return res.status(400).json({ success: false, error: "Please confirm your password to delete the account" });
     }
 
-    // Buscar usuario con password
     const user = await User.findById(userId).select("+password");
-
-    // Verificar contraseña
     const isPasswordCorrect = await user.comparePassword(password);
 
     if (!isPasswordCorrect) {
-      return res.status(401).json({
-        success: false,
-        error: "Contraseña incorrecta",
-      });
+      return res.status(401).json({ success: false, error: "Incorrect password" });
     }
 
-    console.log(`🗑️  Iniciando eliminación de cuenta: ${userEmail}`);
+    console.log(`🗑️  Deleting account: ${userEmail}`);
 
-    // Eliminar todas las transacciones del usuario
     const deletedTransactions = await Transaction.deleteMany({ userId });
-    console.log(`  ✅ ${deletedTransactions.deletedCount} transacciones eliminadas`);
-
-    // Eliminar todos los presupuestos del usuario
     const deletedBudgets = await Budget.deleteMany({ userId });
-    console.log(`  ✅ ${deletedBudgets.deletedCount} presupuestos eliminados`);
-
-    // Eliminar el usuario
     await User.findByIdAndDelete(userId);
-    console.log(`  ✅ Usuario eliminado`);
 
-    console.log(`✅ Cuenta eliminada completamente: ${userEmail}`);
+    console.log(`✅ Account fully deleted: ${userEmail}`);
 
     res.status(200).json({
       success: true,
-      message: "Cuenta eliminada exitosamente",
-      deleted: {
-        transactions: deletedTransactions.deletedCount,
-        budgets: deletedBudgets.deletedCount,
-        user: true,
-      },
+      message: "Account deleted successfully",
+      deleted: { transactions: deletedTransactions.deletedCount, budgets: deletedBudgets.deletedCount, user: true },
     });
   } catch (error) {
-    console.error("Error en deleteAccount:", error);
-    res.status(500).json({
-      success: false,
-      error: "Error al eliminar la cuenta",
-    });
+    console.error("Error in deleteAccount:", error);
+    res.status(500).json({ success: false, error: "Error deleting account" });
   }
 };
 
-module.exports = {
-  register,
-  login,
-  getMe,
-  forgotPassword,
-  resetPassword,
-  deleteAccount,
-};
+module.exports = { register, login, getMe, forgotPassword, resetPassword, deleteAccount };
